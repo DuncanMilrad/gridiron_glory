@@ -39,6 +39,16 @@ local function drawStadiumBackground()
     return width, height
 end
 
+-- Draw an image centred on (cx, cy), scaled to fit inside maxW x maxH.
+-- Returns the drawn width and height.
+local function drawImageFit(image, cx, cy, maxW, maxH)
+    local imageWidth, imageHeight = image:getDimensions()
+    local scale = math.min(maxW / imageWidth, maxH / imageHeight)
+    local drawW, drawH = imageWidth * scale, imageHeight * scale
+    love.graphics.draw(image, cx - drawW / 2, cy - drawH / 2, 0, scale, scale)
+    return drawW, drawH
+end
+
 states.menu = {
     update = function(self, dt)
         menuPulseTime = menuPulseTime + dt
@@ -53,16 +63,10 @@ states.menu = {
     draw = function(self)
         local width, height = drawStadiumBackground()
 
-        local logoWidth = width * 0.6
-        local logoHeight = math.min(150, height * 0.24)
-        local logoX = (width - logoWidth) / 2
-        local logoY = height * 0.08
-        love.graphics.setColor(0, 0, 0, 0.55)
-        love.graphics.rectangle("fill", logoX, logoY, logoWidth, logoHeight, 12, 12)
-        love.graphics.setColor(1, 1, 1, 0.85)
-        love.graphics.rectangle("line", logoX, logoY, logoWidth, logoHeight, 12, 12)
-        love.graphics.setFont(menuLogoFont)
-        love.graphics.printf("GAME LOGO", logoX, logoY + (logoHeight - menuLogoFont:getHeight()) / 2, logoWidth, "center")
+        -- Logo gently bobs up and down above the prompt.
+        local bob = math.sin(menuPulseTime * 1.5) * 4
+        love.graphics.setColor(1, 1, 1, 1)
+        drawImageFit(logoLarge, width / 2, height * 0.32 + bob, width * 0.8, height * 0.4)
 
         local promptAlpha = 0.3 + 0.7 * ((math.sin(menuPulseTime * 2.5) + 1) / 2)
         love.graphics.setColor(1, 1, 1, promptAlpha)
@@ -231,6 +235,13 @@ states.gameover = {
         local panelX = (width - panelWidth) / 2
         local panelY = (height - panelHeight) / 2
 
+        -- Logo sits in the space above the results panel.
+        local logoSpace = panelY - 20
+        if logoSpace > 40 then
+            love.graphics.setColor(1, 1, 1, 1)
+            drawImageFit(logoLarge, width / 2, panelY / 2, panelWidth, logoSpace)
+        end
+
         love.graphics.setColor(0, 0, 0, 0.7)
         love.graphics.rectangle("fill", panelX, panelY, panelWidth, panelHeight, 14, 14)
 
@@ -280,7 +291,7 @@ function love.load()
     love.graphics.setDefaultFilter("nearest", "nearest")
     menuGameFont = love.graphics.getFont()
     menuBackground = love.graphics.newImage('sprites/menu-background.png')
-    menuLogoFont = love.graphics.newFont(36)
+    logoLarge = love.graphics.newImage('sprites/logo-transparent.png')
     menuPromptFont = love.graphics.newFont(26)
     gameOverTitleFont = love.graphics.newFont(52)
     gameOverResultFont = love.graphics.newFont(30)
