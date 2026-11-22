@@ -65,6 +65,7 @@ return function(ctx)
             self.draft.name = name
             self.draft.created = true
             Character.data = Character.copy(self.draft)
+            Character.save()
             ctx.changeState("menu", "created")
         else
             ctx.changeState("menu")

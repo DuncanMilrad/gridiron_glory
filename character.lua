@@ -122,6 +122,57 @@ function Character.randomize(data)
 end
 
 ---------------------------------------------------------------------------
+-- Saving: one "key=value" line per field in the LÖVE save directory
+---------------------------------------------------------------------------
+
+Character.SAVE_FILE = "character.sav"
+
+function Character.save()
+    local lines = {}
+    for _, field in ipairs(Character.fields) do
+        table.insert(lines, field.key .. "=" .. tostring(Character.data[field.key]))
+    end
+    local ok, err = love.filesystem.write(Character.SAVE_FILE, table.concat(lines, "\n") .. "\n")
+    if not ok then
+        print("Could not save character: " .. tostring(err))
+    end
+    return ok
+end
+
+-- Load the saved character, if any. Values that are missing or no longer
+-- valid (e.g. an option that was removed) fall back to the defaults.
+function Character.loadSave()
+    if not love.filesystem.getInfo(Character.SAVE_FILE) then return false end
+    local contents = love.filesystem.read(Character.SAVE_FILE)
+    if not contents then return false end
+
+    local saved = {}
+    for key, value in contents:gmatch("([%w_]+)=([^\n]*)") do
+        saved[key] = value
+    end
+
+    local name = (saved.name or ""):match("^%s*(.-)%s*$")
+    if name == "" then return false end
+
+    local data = Character.copy(Character.data)
+    data.name = name:sub(1, Character.NAME_MAX)
+    for key, list in pairs(Character.options) do
+        local index = tonumber(saved[key])
+        if index and index == math.floor(index) and index >= 1 and index <= #list then
+            data[key] = index
+        end
+    end
+    local number = tonumber(saved.number)
+    if number and number == math.floor(number) and number >= 0 and number <= 99 then
+        data.number = number
+    end
+
+    data.created = true
+    Character.data = data
+    return true
+end
+
+---------------------------------------------------------------------------
 -- Palette-swap shader for sprites/qb-sheet.png
 ---------------------------------------------------------------------------
 
@@ -153,6 +204,7 @@ vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
 function Character.load()
     Character.shader = love.graphics.newShader(SHADER_CODE)
     Character.shader:send("srcColors", unpack(SOURCE_COLORS))
+    Character.loadSave()
     Character.applyShader(Character.data)
 end
 
