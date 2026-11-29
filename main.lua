@@ -1,13 +1,14 @@
 -- test comment from Frank
 local Character = require 'character'
+local Progress = require 'progress'
 local states = {}
 local currentState
 local menuPulseTime = 0
 local menuGameFont
-local completedInterviews = {}
 local draftTeam = "Las Vegas Raiders"
 local draftRound = 1
 local draftPick = 1
+local draftGrade = "A+"
 
 local function changeState(name, ...)
     local nextState = assert(states[name], "Unknown game state: ".. name)
@@ -186,149 +187,36 @@ states.menu = {
     end
 }
 
-states.game = {
-    update = function(self, dt)
-        local dialogueOpen = narrator:isOpen()
-
-        -- Freeze the player while a dialog is on screen so the conversation feels
-        -- grounded. NPCs are paused via narrator:bindNPC's update wrapper.
-        if not dialogueOpen then
-            local isMoving = false
-
-            if love.keyboard.isDown("right") then
-                player.x = player.x + player.speed * dt
-                player.anim = player.animations.right
-                isMoving = true
-            end
-
-            if love.keyboard.isDown("left") then
-                player.x = player.x - player.speed * dt
-                player.anim = player.animations.left
-                isMoving = true
-            end
-
-            if love.keyboard.isDown("down") then
-                player.y = player.y + player.speed * dt
-                player.anim = player.animations.down
-                isMoving = true
-            end
-
-            if love.keyboard.isDown("up") then
-                player.y = player.y - player.speed * dt
-                player.anim = player.animations.up
-                isMoving = true
-            end
-
-            -- Keep the player on the field (no obstacle layer to collide with)
-            player.x, player.y = clampToMap(player.x, player.y)
-
-            if isMoving == false then
-                player.anim:gotoFrame(2)
-            end
-        else
-            -- Hold the idle pose during conversation.
-            player.anim:gotoFrame(2)
-        end
-
-        player.anim:update(dt)
-
-        -- Update camera position
-        cam:lookAt(player.x, player.y)
-
-        -- This section prevents the camera from viewing outside the background
-        -- First, get width/height of the game window
-        local w, h = love.graphics.getDimensions()
-
-        -- Get the size of the map in pixels
-        local mapW = gameMap.width * gameMap.tilewidth
-        local mapH = gameMap.height * gameMap.tileheight
-
-        -- Keep the camera inside the map
-        cam.x = math.max(w/2, math.min(cam.x, mapW - w/2))
-        cam.y = math.max(h/2, math.min(cam.y, mapH - h/2))
-
-        scoutNPC:update(dt)
-        coachNPC:update(dt)
-
-        -- Refresh proximity once per frame, only when no dialog is showing.
-        if dialogueOpen then
-            nearbyNPC = nil
-        else
-            nearbyNPC = findNearbyNPC()
-        end
-
-        narrator:update(dt)
-    end,
-
-    draw = function(self)
-        cam:attach()
-        gameMap:drawLayer(gameMap.layers["Tile Layer 1"])
-        love.graphics.setShader(Character.shader)
-        player.anim:draw(player.spriteSheet, player.x, player.y, nil, 3, nil, 6, 9)
-        love.graphics.setShader()
-        scoutNPC:draw()
-        coachNPC:draw()
-
-        if nearbyNPC then
-            drawInteractPrompt(nearbyNPC)
-        end
-        cam:detach()
-
-        love.graphics.print("x = " .. math.floor(player.x) .. " y = " .. math.floor(player.y), 10, 10)
-
-        -- Dialogue UI is drawn last so it sits on top of everything.
-        narrator:draw()
-    end,
-
-    keypressed = function(self, key)
-        if narrator:isOpen() then
-            -- Inside a dialog: advance / pick options.
-            if key == "space" or key == "return" then
-                narrator:onAction()
-            elseif key == "up" then
-                narrator:prevOption()
-            elseif key == "down" then
-                narrator:nextOption()
-            end
-        else
-            -- Outside a dialog: E starts a conversation with the closest NPC.
-            if key == "e" and nearbyNPC then
-                narrator:startScript(nearbyNPC, function(npc)
-                    completedInterviews[npc.script] = true
-                    if completedInterviews.ScoutIntro and completedInterviews.CoachInterview then
-                        changeState("gameover")
-                    end
-                end)
-            end
-        end
+-- Called by a minigame when the player finishes it. The Training Field is
+-- the last event, so finishing it sends the player to the draft.
+local function finishEvent(id, score)
+    Progress.complete(id, score)
+    if id == "training" then
+        local draft = Progress.draft()
+        draftRound, draftPick, draftGrade = draft.round, draft.pick, draft.grade
+        changeState("gameover")
+    else
+        changeState("game", { completed = id })
     end
+end
 
+local stateContext = {
+    changeState = changeState,
+    drawBackground = drawStadiumBackground,
+    finish = finishEvent,
 }
 
+-- The campus hub, plus one state per building.
+local campus = require('campus')(stateContext)
+states.game = campus
+states.combine = require('minigames/combine')(stateContext)
+states.press = require('minigames/press')(stateContext)
+states.training = require('minigames/throwing')(stateContext)
+
 local function resetGame()
-    completedInterviews = {}
     menuPulseTime = 0
-
-    player.x = 60
-    player.y = 320
-    player.anim = player.animations.left
-    player.anim:gotoFrame(2)
-
-    for _, npc in ipairs({ scoutNPC, coachNPC }) do
-        npc.x = npc.originX
-        npc.y = npc.originY
-        npc.targetX = npc.originX
-        npc.targetY = npc.originY
-        npc.state = "paused"
-        npc.pauseTimer = 0
-        npc.pauseDuration = 1
-        npc.anim = npc.animations.down
-        npc.anim:gotoFrame(2)
-        npc.isTalking = false
-    end
-
-    nearbyNPC = nil
-    cam:lookAt(player.x, player.y)
+    Progress.reset()
+    campus:reset()
 end
 
 states.gameover = {
@@ -369,7 +257,7 @@ states.gameover = {
         )
         love.graphics.setFont(gameOverDetailFont)
         love.graphics.printf(
-            "Round " .. draftRound .. " - Pick " .. draftPick,
+            "Round " .. draftRound .. " - Pick " .. draftPick .. "     Draft grade: " .. draftGrade,
             panelX,
             panelY + panelHeight * 0.72,
             panelWidth,
@@ -412,9 +300,8 @@ function love.load()
     gameOverResultFont = love.graphics.newFont(30)
     gameOverDetailFont = love.graphics.newFont(24)
     gameOverPromptFont = love.graphics.newFont(18)
-
-    gameMap = sti('maps/football_map.lua')
-    gameMap:resize(love.graphics.getWidth()*2, love.graphics.getHeight())
+    hudFont = love.graphics.newFont(17)
+    hudSmallFont = love.graphics.newFont(13)
 
     player = {}
     player.x = 60
@@ -434,65 +321,22 @@ function love.load()
     -- Palette-swap shader that dresses the QB sprite in the player's choices.
     Character.load()
 
-    -- character sheet, starting position, wander x, wander y
-    -- Scout Daniels paces the check-in table near the field entrance.
-    scoutNPC = NPC.new('sprites/scout-sheet.png', 100, 500, 0, 60)
-    -- Coach Reyes stands near midfield, watching prospects run routes.
-    coachNPC = NPC.new('sprites/coach-sheet.png', 1390, 120, 60, 0)
-
     -- Narrator: ink + talkies wrapper. See narrator.lua.
     narrator:init()
 
-    characterScout = narrator:newCharacter("Scout Daniels", "sprites/scout_avatar.png")
-    characterCoach = narrator:newCharacter("Coach Reyes",   "sprites/coach_avatar.png")
-
-    narrator:bindNPC(scoutNPC, characterScout, "ScoutIntro")
-    narrator:bindNPC(coachNPC, characterCoach, "CoachInterview")
-
-    -- Distance (in world pixels) at which the "E" prompt appears.
-    interactRange = 80
-
-    -- Set when the player is close enough to a bound NPC to interact.
-    nearbyNPC = nil
-
-    -- Font for the floating "E" key prompt.
+    -- Font for the floating prompts above NPCs and doors.
     promptFont = love.graphics.newFont(14)
 
+    -- Campus map, buildings and the NPCs standing outside them.
+    campus:load()
+
     changeState("menu")
-end
-
--- The field is a single open layer with no obstacles, so the only
--- "collision" is keeping the player from walking off the map edges.
-function clampToMap(x, y)
-    local mapW = gameMap.width * gameMap.tilewidth
-    local mapH = gameMap.height * gameMap.tileheight
-    return math.max(0, math.min(x, mapW)), math.max(0, math.min(y, mapH))
-end
-
--- Find the closest bound NPC within interactRange (or nil).
-function findNearbyNPC()
-    local closest, closestDist = nil, interactRange
-    for _, npc in ipairs(narrator._boundNPCs) do
-        local dx = npc.x - player.x
-        local dy = npc.y - player.y
-        local dist = math.sqrt(dx * dx + dy * dy)
-        if dist <= closestDist then
-            closest, closestDist = npc, dist
-        end
-    end
-    return closest
 end
 
 function love.update(dt)
     if currentState and currentState.update then
         currentState:update(dt)
     end
-end
-
--- Small "E" key hint floating above an NPC's head.
-function drawInteractPrompt(npc)
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.print("Press E", npc.x - 25, npc.y - 60)
 end
 
 function love.draw()
