@@ -16,7 +16,7 @@ Character.options = {
         { name = "Tan",       color = rgb(205, 150, 110) },
         { name = "Brown",     color = rgb(160, 108, 72) },
         { name = "Deep",      color = rgb(118, 76, 48) },
-        { name = "Ebony",     color = rgb(78, 50, 34) },
+        { name = "Black",     color = rgb(78, 50, 34) },
     },
     hairStyle = {
         { name = "Bald" }, { name = "Buzz Cut" }, { name = "Short" },
